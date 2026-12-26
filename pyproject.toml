@@ -1,0 +1,49 @@
+[project]
+name = "specdec"
+version = "0.1.0"
+description = "Speculative decoding engine with KV cache rollback, exactness tests and reproducible benchmarks"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "torch>=2.6",
+  "transformers>=5.27",
+  "accelerate>=1.0",
+]
+
+[project.scripts]
+specdec = "specdec.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9", "mypy>=1.14", "scipy>=1.14"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cuda", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: needs a CUDA GPU and downloads real model weights"]
+addopts = "-m 'not gpu'"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "benchmarks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+ignore_missing_imports = true
+untyped_calls_exclude = ["transformers"]
