@@ -15,8 +15,8 @@ jobs:
       matrix:
         python: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python }}
           activate-environment: true
@@ -29,3 +29,28 @@ jobs:
       - run: mypy
       - run: pytest
       - run: python benchmarks/report.py --check
+
+  # Builds the CPU image and talks to it over HTTP, with a small real model.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPECDEC_API_KEY: smoke-test
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu -t specdec .
+      - name: Refuses to start without a key
+        run: |
+          if docker run --rm specdec --device cpu; then exit 1; fi
+      - run: >
+          docker run -d --name specdec -p 8000:8000 -e SPECDEC_API_KEY specdec
+          --device cpu --dtype float32 --no-draft --target HuggingFaceTB/SmolLM2-135M-Instruct
+      - run: .github/smoke.sh http://127.0.0.1:8000
+      - name: Stops cleanly on SIGTERM
+        run: |
+          docker stop --time 40 specdec
+          code=$(docker inspect -f '{{.State.ExitCode}}' specdec)
+          echo "exit code $code"
+          [ "$code" = 0 ] || [ "$code" = 143 ]
+      - if: always()
+        run: docker logs specdec

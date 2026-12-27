@@ -1,5 +1,7 @@
 # specdec
 
+[![CI](https://github.com/Venkat5599/remote-inference-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Venkat5599/remote-inference-engine/actions/workflows/ci.yml)
+
 A speculative decoding engine for PyTorch, with tests that prove its output is the target model's
 output, and benchmarks that also show where speculation loses. It comes with an OpenAI-compatible server and a
 page that shows every pass of the model.
@@ -149,7 +151,7 @@ Each round:
 | File | Job |
 | --- | --- |
 | [`sampling.py`](src/specdec/sampling.py) | Accept or reject. Greedy compares tokens; sampling follows Algorithm 1 of [Leviathan et al.](https://arxiv.org/abs/2211.17192) |
-| [`drafters.py`](src/specdec/drafters.py) | The two drafters |
+| [`drafters.py`](src/specdec/drafters.py) | The three drafters: draft model, copying, and the hybrid of both |
 | [`policy.py`](src/specdec/policy.py) | Draft length, fixed or chosen from the cost model. It can switch drafting off |
 | [`engine.py`](src/specdec/engine.py) | The loop, streaming and per-request statistics |
 | [`text.py`](src/specdec/text.py) | Tokens to text while streaming, and stop strings |
@@ -166,11 +168,12 @@ Each round:
   acceptance rule must both be caught.
 - **Real models:** the Qwen pair must match `transformers`' own `generate` token for token, with and
   without CUDA graphs.
-
 - **Prefix reuse:** the next turn, a repeated request, an edited turn and a request after a failed
   round must all give the same output as empty caches.
 - **The server:** a full queue, cancelled and expired requests, crashes and shutdown are tested with
   a model that the test can pause.
+- **The container:** CI builds the CPU image, checks over HTTP that a small real model gives the same
+  reply with and without speculation, and stops it with SIGTERM.
 
 The real-model test uses a float32 target. In half precision, reading one token and reading several
 round differently, so two nearly tied tokens can swap places. This affects any engine that
@@ -202,6 +205,19 @@ curl http://127.0.0.1:8000/v1/chat/completions -H "Content-Type: application/jso
 
 Logs have one JSON line per request with counts and timings, and never the text. `/metrics` and the
 health checks need no key, so keep them on a private network. TLS belongs in a proxy in front.
+
+### Docker
+
+```sh
+docker build -t specdec .
+docker run --gpus all -p 127.0.0.1:8000:8000 -v specdec-models:/models \
+  -e SPECDEC_API_KEY=choose-a-key specdec
+```
+
+The key is required, because a container listens on all of its addresses. The demo page is off when a
+key is set; use `specdec-serve` directly to see it. The models are downloaded on the first start and
+kept in the volume. The GPU image needs the NVIDIA Container Toolkit and has not been tested; CI tests
+the CPU one, built with `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu`.
 
 ## Usage
 
