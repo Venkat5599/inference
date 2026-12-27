@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     from .policy import AdaptiveK, FixedK
     from .power import disable_power_throttling
     from .sampling import SamplingParams
+    from .text import TextStream
 
     try:
         params = SamplingParams(args.temperature, args.top_k, args.top_p)
@@ -107,18 +108,15 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = SpeculativeEngine(target, drafter, policy)
     stats = RequestStats()
-    tokens: list[int] = []
-    shown = ""
-    eos = frozenset({tokenizer.eos_token_id})
+    text_out = TextStream(
+        lambda ids: cast(str, tokenizer.decode(list(ids), skip_special_tokens=True))
+    )
+    eos = target.eos_ids | {tokenizer.eos_token_id}
     for chunk in engine.stream(
         prompt, args.max_new_tokens, params, eos_ids=eos, seed=args.seed, stats=stats
     ):
-        tokens.extend(chunk)
-        decoded = cast(str, tokenizer.decode(tokens, skip_special_tokens=True))
-        # A character can span several tokens; hold it back until it is complete.
-        if not decoded.endswith("\ufffd"):
-            print(decoded[len(shown) :], end="", flush=True)
-            shown = decoded
+        print(text_out.push(chunk), end="", flush=True)
+    print(text_out.finish(), end="")
     print()
     print(
         f"{stats.new_tokens} tokens | {stats.decode_tokens_per_s:.1f} tok/s | "

@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-import time
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
@@ -22,28 +21,13 @@ import transformers
 from transformers import AutoTokenizer
 
 from prompts import PROMPTS
-from specdec.drafters import Drafter, ModelDrafter, NgramDrafter
+from specdec.drafters import Drafter, HybridDrafter, ModelDrafter, NgramDrafter
 from specdec.engine import SpeculativeEngine
-from specdec.hf import HFModel
+from specdec.hf import HFModel, step_ms
 from specdec.policy import AdaptiveK, DraftPolicy, FixedK, predicted_speedup
 from specdec.power import disable_power_throttling
 
 KS = [2, 4, 8]
-
-
-def step_ms(model: HFModel, tokens: int, repeats: int = 30) -> float:
-    """Median time to push ``tokens`` tokens through a model with 256 cached tokens."""
-    ids = torch.randint(0, 1000, (256 + tokens,), device=model.device)
-    model.rollback(0)
-    model.forward(ids[:256], keep=1)
-    times = []
-    for _ in range(repeats):
-        start = time.perf_counter()
-        model.forward(ids[256:], keep=tokens).argmax(-1).tolist()  # tolist() waits for the GPU
-        times.append(time.perf_counter() - start)
-        model.rollback(256)
-    model.rollback(0)
-    return median(times[5:]) * 1000
 
 
 def first_difference(a: list[int], b: list[int]) -> int | None:
@@ -96,6 +80,13 @@ def main() -> None:
         auto = max(cost, 0.02)
         configs[f"{name}-auto"] = (drafter, lambda c=auto: AdaptiveK(c), cost)
 
+    def hybrid() -> HybridDrafter:
+        return HybridDrafter(
+            NgramDrafter(target.device), ModelDrafter(draft), AdaptiveK(0.0), AdaptiveK(ratio)
+        )
+
+    configs["hybrid-auto"] = (None, hybrid, 0.0)
+
     eos = frozenset({tokenizer.eos_token_id})
     runs: list[dict[str, Any]] = []
     reference: dict[tuple[str, int], list[int]] = {}
@@ -109,7 +100,10 @@ def main() -> None:
                 )
                 for name, (drafter, make_policy, _) in configs.items():
                     torch.cuda.reset_peak_memory_stats()
-                    engine = SpeculativeEngine(target, drafter, make_policy())
+                    policy = make_policy()
+                    if isinstance(policy, HybridDrafter):
+                        drafter = policy
+                    engine = SpeculativeEngine(target, drafter, policy)
                     done = engine.generate(ids, args.max_new_tokens, eos_ids=eos)
                     stats = done.stats
                     expected = reference.setdefault((workload, index), done.tokens)

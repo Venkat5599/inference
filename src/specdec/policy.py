@@ -69,11 +69,16 @@ class AdaptiveK:
     def acceptance(self) -> float:
         return self._hits / self._trials
 
-    def next_k(self) -> int:
-        best = max(
-            range(self.max_k + 1),
-            key=lambda k: predicted_speedup(self.acceptance, k, self.cost_ratio),
+    def best(self) -> tuple[float, int]:
+        """The highest predicted speedup, and the draft length that gives it."""
+        speedup, shortest = max(
+            (predicted_speedup(self.acceptance, k, self.cost_ratio), -k)
+            for k in range(self.max_k + 1)
         )
+        return speedup, -shortest
+
+    def next_k(self) -> int:
+        _, best = self.best()
         if best > 0:
             self._idle = 0
             return best

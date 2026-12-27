@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import torch
 
-from .drafters import CausalModel, Drafter, ModelDrafter
+from .drafters import CausalModel, Drafter, HybridDrafter, ModelDrafter
 from .policy import DraftPolicy, FixedK
 from .sampling import Draft, SamplingParams, verify
 
@@ -18,6 +18,7 @@ class RequestStats:
     """What happened while serving one request."""
 
     prompt_tokens: int = 0
+    cached_tokens: int = 0  # Prompt tokens that were already in the cache.
     new_tokens: int = 0
     rounds: int = 0
     drafted: int = 0
@@ -62,22 +63,37 @@ class Completion:
 
 
 class SpeculativeEngine:
-    """Serves one request at a time. Without a drafter it does plain decoding."""
+    """Serves one request at a time. Without a drafter it does plain decoding.
+
+    With ``reuse_prefix`` a request keeps the cached tokens that it shares with the previous
+    one, so the next turn of a conversation only reads what is new. The engine must then be the
+    only user of its models; call ``reset`` after anything else has touched them.
+    """
 
     def __init__(
         self,
         target: CausalModel,
         drafter: Drafter | None = None,
         policy: DraftPolicy | None = None,
+        *,
+        reuse_prefix: bool = False,
     ) -> None:
-        if isinstance(drafter, ModelDrafter) and drafter.model.vocab_size != target.vocab_size:
+        pair = drafter.model if isinstance(drafter, HybridDrafter) else drafter
+        if isinstance(pair, ModelDrafter) and pair.model.vocab_size != target.vocab_size:
             raise ValueError(
                 f"target and draft vocabularies differ: "
-                f"{target.vocab_size} != {drafter.model.vocab_size}"
+                f"{target.vocab_size} != {pair.model.vocab_size}"
             )
         self.target = target
         self.drafter = drafter
         self.policy: DraftPolicy = policy or FixedK(4 if drafter else 0)
+        self.reuse_prefix = reuse_prefix
+        # The caches hold a prefix of these tokens. Empty while that is not certain.
+        self._history: list[int] = []
+
+    def reset(self) -> None:
+        """Forget the previous request, so that the next one starts from empty caches."""
+        self._history = []
 
     def generate(
         self,
@@ -112,6 +128,9 @@ class SpeculativeEngine:
             raise ValueError("prompt must contain at least one token")
         if max_new_tokens < 1:
             raise ValueError("max_new_tokens must be >= 1")
+        # On a GPU a bad index is not an exception: it breaks CUDA for the whole process.
+        if min(prompt) < 0 or max(prompt) >= self.target.vocab_size:
+            raise ValueError(f"prompt token ids must be in [0, {self.target.vocab_size})")
         params = params or SamplingParams()
         stats = stats if stats is not None else RequestStats()
         stats.prompt_tokens = len(prompt)
@@ -121,13 +140,16 @@ class SpeculativeEngine:
             generator = torch.Generator(device).manual_seed(seed)
 
         # The caches still hold the previous request.
-        self.target.rollback(0)
+        kept = self._shared_prefix(prompt)
+        self.target.rollback(kept)
         if self.drafter:
-            self.drafter.rollback(0)
+            self.drafter.rollback(kept)
+        stats.cached_tokens = kept
 
         tokens = list(prompt)
         start = time.perf_counter()
         while stats.new_tokens < max_new_tokens:
+            self._history = []  # Stays empty if this round fails halfway.
             # A round commits up to k + 1 tokens; never draft past the budget.
             k = min(self.policy.next_k(), max_new_tokens - stats.new_tokens - 1)
             draft = Draft(torch.empty(0, dtype=torch.long, device=device))
@@ -150,7 +172,11 @@ class SpeculativeEngine:
             stop = next((i for i, t in enumerate(chunk) if t in eos_ids), None)
             if stop is not None:
                 chunk = chunk[: stop + 1]
+                self.target.rollback(min(valid, len(tokens) + len(chunk)))
+                if self.drafter:
+                    self.drafter.rollback(self.target.length)
             tokens.extend(chunk)
+            self._history = tokens
 
             stats.rounds += 1
             stats.new_tokens += len(chunk)
@@ -165,3 +191,14 @@ class SpeculativeEngine:
             yield chunk
             if stop is not None:
                 return
+
+    def _shared_prefix(self, prompt: Sequence[int]) -> int:
+        """How many tokens of ``prompt`` are already in the target's cache."""
+        if not self.reuse_prefix:
+            return 0
+        # The last prompt token is always read again: its logits pick the first new token.
+        limit = min(len(prompt) - 1, self.target.length, len(self._history))
+        for i in range(limit):
+            if prompt[i] != self._history[i]:
+                return i
+        return limit

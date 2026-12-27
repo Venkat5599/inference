@@ -1,0 +1,343 @@
+{
+ "meta": {
+  "target": "Qwen/Qwen2.5-1.5B-Instruct",
+  "passes": 3,
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "os": "Windows",
+  "torch": "2.14.1+cu126"
+ },
+ "turns": [
+  {
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 36.76460000133375,
+   "ttft_ms_reuse": 38.238999999521184
+  },
+  {
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 303,
+   "ttft_ms": 48.34120000123221,
+   "ttft_ms_reuse": 42.91610000109358
+  },
+  {
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 400,
+   "ttft_ms": 58.16739999863785,
+   "ttft_ms_reuse": 39.828000000852626
+  },
+  {
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 495,
+   "ttft_ms": 88.19539999967674,
+   "ttft_ms_reuse": 41.90840000046592
+  },
+  {
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 762,
+   "ttft_ms": 102.7116000004753,
+   "ttft_ms_reuse": 43.547299999772804
+  },
+  {
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 857,
+   "ttft_ms": 111.2425000010262,
+   "ttft_ms_reuse": 38.49900000022899
+  }
+ ],
+ "runs": [
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 34.55419999954756
+  },
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 0,
+   "ttft_ms": 48.59310000028927
+  },
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 0,
+   "ttft_ms": 56.82179999894288
+  },
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 0,
+   "ttft_ms": 87.93169999989914
+  },
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 0,
+   "ttft_ms": 99.9431000000186
+  },
+  {
+   "pass": 0,
+   "reuse": false,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 0,
+   "ttft_ms": 108.98079999969923
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 40.115800000421586
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 303,
+   "ttft_ms": 43.36729999886302
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 400,
+   "ttft_ms": 57.22149999928661
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 495,
+   "ttft_ms": 55.51329999980226
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 762,
+   "ttft_ms": 48.45939999904658
+  },
+  {
+   "pass": 0,
+   "reuse": true,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 857,
+   "ttft_ms": 37.75560000030964
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 51.04849999952421
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 0,
+   "ttft_ms": 48.1712000000698
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 0,
+   "ttft_ms": 58.16739999863785
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 0,
+   "ttft_ms": 88.19539999967674
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 0,
+   "ttft_ms": 102.7116000004753
+  },
+  {
+   "pass": 1,
+   "reuse": false,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 0,
+   "ttft_ms": 111.2425000010262
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 38.238999999521184
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 303,
+   "ttft_ms": 40.22650000115391
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 400,
+   "ttft_ms": 38.7220000011439
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 495,
+   "ttft_ms": 41.90840000046592
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 762,
+   "ttft_ms": 40.41809999944235
+  },
+  {
+   "pass": 1,
+   "reuse": true,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 857,
+   "ttft_ms": 38.49900000022899
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 36.76460000133375
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 0,
+   "ttft_ms": 48.34120000123221
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 0,
+   "ttft_ms": 59.54030000066268
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 0,
+   "ttft_ms": 88.28420000099868
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 0,
+   "ttft_ms": 105.77159999957075
+  },
+  {
+   "pass": 2,
+   "reuse": false,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 0,
+   "ttft_ms": 111.67589999968186
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 1,
+   "prompt_tokens": 224,
+   "cached_tokens": 0,
+   "ttft_ms": 34.67400000045018
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 2,
+   "prompt_tokens": 321,
+   "cached_tokens": 303,
+   "ttft_ms": 42.91610000109358
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 3,
+   "prompt_tokens": 421,
+   "cached_tokens": 400,
+   "ttft_ms": 39.828000000852626
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 4,
+   "prompt_tokens": 683,
+   "cached_tokens": 495,
+   "ttft_ms": 40.26999999950931
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 5,
+   "prompt_tokens": 782,
+   "cached_tokens": 762,
+   "ttft_ms": 43.547299999772804
+  },
+  {
+   "pass": 2,
+   "reuse": true,
+   "turn": 6,
+   "prompt_tokens": 873,
+   "cached_tokens": 857,
+   "ttft_ms": 40.58390000136569
+  }
+ ]
+}

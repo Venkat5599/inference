@@ -14,10 +14,10 @@ import pytest
 import torch
 from transformers import AutoTokenizer
 
-from specdec.drafters import ModelDrafter, NgramDrafter
+from specdec.drafters import HybridDrafter, ModelDrafter, NgramDrafter
 from specdec.engine import SpeculativeEngine
 from specdec.hf import HFModel
-from specdec.policy import FixedK
+from specdec.policy import AdaptiveK, FixedK
 
 pytestmark = [
     pytest.mark.gpu,
@@ -82,3 +82,24 @@ def test_ngram_drafter_is_exact(target: HFModel, prompt: list[int], expected: li
     result = SpeculativeEngine(target, NgramDrafter(target.device), FixedK(8)).generate(prompt, NEW)
     assert result.tokens == expected
     assert result.stats.accepted > 0
+
+
+def test_hybrid_drafter_is_exact(
+    target: HFModel, draft: HFModel, prompt: list[int], expected: list[int]
+) -> None:
+    hybrid = HybridDrafter(
+        NgramDrafter(target.device), ModelDrafter(draft), AdaptiveK(0.02), AdaptiveK(0.45)
+    )
+    result = SpeculativeEngine(target, hybrid, hybrid).generate(prompt, NEW)
+    assert result.tokens == expected
+    assert result.stats.accepted > 0
+
+
+def test_reused_prefix_is_exact(
+    target: HFModel, draft: HFModel, prompt: list[int], expected: list[int]
+) -> None:
+    engine = SpeculativeEngine(target, ModelDrafter(draft), FixedK(4), reuse_prefix=True)
+    engine.generate([*prompt[:-3], 1, 2, 3], 20)
+    result = engine.generate(prompt, NEW)
+    assert result.stats.cached_tokens == len(prompt) - 3
+    assert result.tokens == expected

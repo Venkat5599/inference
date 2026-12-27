@@ -7,6 +7,7 @@ from typing import Protocol
 
 import torch
 
+from .policy import AdaptiveK
 from .sampling import Draft, SamplingParams, select
 
 
@@ -128,3 +129,70 @@ class NgramDrafter:
         if length < self._indexed:
             self._index.clear()
             self._indexed = 0
+
+
+class HybridDrafter:
+    """Copies when copying pays, and asks the draft model otherwise.
+
+    Also acts as the engine's draft policy, because the best draft length depends on which
+    source is used: ``SpeculativeEngine(target, hybrid, hybrid)``. Each source has its own
+    acceptance estimate, and every round goes to the one with the higher predicted speedup.
+    The choice only looks at committed tokens, so sampling stays exact.
+
+    ``copy_policy`` should have a cost ratio of 0: a lookup takes no GPU time, and the target
+    reads nine tokens about as fast as three.
+    """
+
+    name = "hybrid"
+
+    def __init__(
+        self,
+        copy: NgramDrafter,
+        model: ModelDrafter,
+        copy_policy: AdaptiveK,
+        model_policy: AdaptiveK,
+    ) -> None:
+        self.copy = copy
+        self.model = model
+        self.copy_policy = copy_policy
+        self.model_policy = model_policy
+        self._used = model_policy
+        self._passed_over = 0
+
+    def next_k(self) -> int:
+        return max(self.copy_policy.max_k, self.model_policy.max_k)
+
+    def update(self, drafted: int, accepted: int) -> None:
+        self._used.update(drafted, accepted)
+
+    def propose(
+        self,
+        tokens: Sequence[int],
+        k: int,
+        params: SamplingParams,
+        generator: torch.Generator | None,
+    ) -> Draft:
+        copied = self.copy.propose(tokens, k, params, generator)
+        if len(copied) and self._should_copy():
+            self._used = self.copy_policy
+            # At least one: a rejected copy costs almost nothing and keeps the estimate fresh.
+            return Draft(copied.ids[: max(1, self.copy_policy.next_k())])
+        self._used = self.model_policy
+        k = min(k, self.model_policy.next_k())
+        if k == 0:
+            return Draft(copied.ids[:0])
+        return self.model.propose(tokens, k, params, generator)
+
+    def _should_copy(self) -> bool:
+        if self.copy_policy.best()[0] >= self.model_policy.best()[0]:
+            self._passed_over = 0
+            return True
+        self._passed_over += 1
+        if self._passed_over >= self.copy_policy.probe_every:
+            self._passed_over = 0
+            return True
+        return False
+
+    def rollback(self, length: int) -> None:
+        self.copy.rollback(length)
+        self.model.rollback(length)

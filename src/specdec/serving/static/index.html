@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specdec: same words, fewer passes</title>
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='%237fa06a'%3E%3Cpath d='M1 11h6v4H1zM9 11h6v4H9z'/%3E%3Cpath d='M9 6h6v4H9zM9 1h6v4H9z'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+@font-face { font-family: Karrik; src: url(karrik.woff2) format("woff2"); font-display: swap; }
+:root {
+  --ground: #131c17; --raised: #1b2720; --ink: #e3ebdf; --quiet: #a3b3a3;
+  --drafted: #b5d39b; --written: #5d7a69; --mark: #2b3c31; --bad: #f0b7a0;
+  --pad: clamp(1.25rem, 4vw, 4rem);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --ground: #d3dfcf; --raised: #e1eadd; --ink: #14201a; --quiet: #43554a;
+    --drafted: #1c4a2d; --written: #64806f; --mark: #bccdb8; --bad: #8a2f14;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--ground); color: var(--ink);
+  font: 1rem/1.55 system-ui, sans-serif; padding: 1.5rem var(--pad) 3rem;
+}
+main, header, footer { max-width: 84rem; margin-inline: auto; }
+h1, h2, .big { font-family: Karrik, system-ui, sans-serif; font-weight: 400; margin: 0; }
+header { display: flex; flex-wrap: wrap; gap: .25rem 2rem; align-items: baseline; justify-content: space-between; }
+h1 { font-size: clamp(2.2rem, 5.2vw, 4.4rem); line-height: 1.08; }
+#models { color: var(--quiet); font-size: .9rem; margin: 0; }
+#models span { display: block; }
+
+/* The picture: one brick per token, one column per pass, both lanes on one clock. */
+#picture { margin: 2rem 0 0; position: relative; }
+#picture svg { display: block; width: 100%; height: auto; overflow: visible; }
+#picture text { fill: var(--quiet); font: 13px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#picture .name { fill: var(--ink); font-size: 15px; }
+.drafted { fill: var(--drafted); } .written { fill: var(--written); }
+.floor { fill: var(--mark); }
+.hit { fill: transparent; }
+.col.on .hit { fill: var(--mark); }
+.col.later { opacity: .16; }
+#key { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; color: var(--quiet); font-size: .9rem; margin: .75rem 0 0; }
+#key b { font-weight: 600; color: var(--ink); }
+#key i { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .45em; vertical-align: -.05em; }
+#tip {
+  position: absolute; pointer-events: none; background: var(--ink); color: var(--ground);
+  padding: .5rem .75rem; border-radius: 6px; font-size: .85rem; line-height: 1.4; max-width: 19rem;
+  font-variant-numeric: tabular-nums; white-space: pre-wrap; overflow-wrap: anywhere; z-index: 2;
+}
+
+/* The controls */
+form { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 1rem 2rem; margin-top: 2.5rem; }
+label, legend { font-weight: 600; padding: 0; }
+textarea {
+  display: block; width: 100%; margin-top: .5rem; padding: .9rem 1rem; resize: vertical;
+  background: var(--raised); color: var(--ink); border: 1px solid var(--written); border-radius: 6px;
+  font: .95rem/1.5 system-ui, sans-serif;
+}
+#examples { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: .6rem; color: var(--quiet); }
+#examples button {
+  background: none; border: 0; padding: .35rem 0; font: inherit; color: var(--quiet); cursor: pointer;
+}
+#examples button:hover, #examples button[aria-pressed="true"] { color: var(--drafted); }
+#examples button[aria-pressed="true"] { font-weight: 600; }
+fieldset { border: 0; margin: 0; padding: 0; }
+fieldset label { display: grid; grid-template-columns: 1.75rem 1fr; font-weight: 400; padding: .35rem 0; cursor: pointer; }
+fieldset small { grid-column: 2; color: var(--quiet); font-size: .85rem; line-height: 1.35; }
+input[type=radio] { accent-color: var(--drafted); margin: 0; align-self: center; justify-self: start; }
+#run {
+  width: 100%; margin-top: .75rem; padding: .8rem 1rem; border: 0; border-radius: 6px; cursor: pointer;
+  background: var(--drafted); color: var(--ground); font: 600 1rem/1.3 system-ui, sans-serif;
+}
+#run:hover { background: var(--ink); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+#status { grid-column: 1 / -1; margin: 0; min-height: 1.55em; color: var(--quiet); }
+#status.bad { color: var(--bad); }
+
+/* The two replies. Subgrid keeps every row of both on one line. */
+#replies { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto; gap: 0 clamp(1.5rem, 4vw, 4rem); margin-top: 2rem; }
+article { display: grid; grid-row: span 3; grid-template-rows: subgrid; min-width: 0; }
+h2 { font-size: 1.35rem; }
+.big { font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.15; font-variant-numeric: tabular-nums; margin: .2rem 0 .9rem; }
+.big small { display: block; font: 400 .95rem/1.5 system-ui, sans-serif; color: var(--quiet); }
+.reply { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .95rem; margin: 0; }
+.reply .d { color: var(--drafted); }
+.reply .on { background: var(--mark); border-radius: 3px; }
+.reply .later { opacity: .3; }
+details { margin-top: 2.5rem; }
+summary { cursor: pointer; font-weight: 600; width: fit-content; }
+#rows { max-height: 24rem; overflow: auto; margin-top: .75rem; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; position: sticky; top: 0; background: var(--ground); }
+th, td { padding: .3rem 1.5rem .3rem 0; vertical-align: top; }
+td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+footer { margin-top: 3rem; color: var(--quiet); font-size: .9rem; }
+footer a { color: var(--ink); }
+@media (max-width: 760px) {
+  form, #replies { grid-template-columns: minmax(0, 1fr); }
+  #replies { grid-template-rows: none; row-gap: 2.5rem; }
+  article { grid-row: auto; grid-template-rows: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Same words, fewer passes</h1>
+  <p id="models"></p>
+</header>
+<main>
+  <figure id="picture">
+    <svg role="img" aria-label="Tokens gained by every pass, over time. The table below has the same numbers."></svg>
+    <figcaption id="key">
+      <span>Every <b>brick</b> is a token. Every <b>column</b> is one pass of the big model.</span>
+      <span><i style="background:var(--drafted)"></i>drafted, then confirmed</span>
+      <span><i style="background:var(--written)"></i>written by the big model</span>
+    </figcaption>
+    <div id="tip" hidden></div>
+  </figure>
+
+  <form>
+    <div>
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt" rows="13" spellcheck="false" required></textarea>
+      <div id="examples"></div>
+    </div>
+    <div>
+      <fieldset id="modes"><legend>Where drafts come from</legend></fieldset>
+      <button id="run">Run both</button>
+    </div>
+    <p id="status" role="status"></p>
+  </form>
+
+  <section id="replies" aria-label="Replies">
+    <article><h2>One token per pass</h2><div class="big"></div><p class="reply"></p></article>
+    <article><h2>With drafts</h2><div class="big"></div><p class="reply"></p></article>
+  </section>
+
+  <details>
+    <summary>Every pass as a table</summary>
+    <div id="rows" tabindex="0"><table>
+      <thead><tr><th>Lane</th><th>Pass</th><th>Done at</th><th>Tokens</th><th>Drafted</th><th>Kept</th><th>Text</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </details>
+</main>
+<footer>This server speaks the OpenAI chat API at <a href="v1/models">/v1</a> and reports to Prometheus at <a href="metrics">/metrics</a>.</footer>
+
+<script>
+"use strict";
+const $ = (s, root = document) => root.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const LANES = ["One token per pass", "With drafts"];
+const MODES = {
+  hybrid: ["Whichever pays", "Copies or asks the small model, decided every pass"],
+  copy: ["Copying", "Repeats what followed the same words earlier"],
+  model: ["A small model", "A smaller model from the same family guesses ahead"],
+};
+const EXAMPLES = {
+  "Edit code": `Rename \`counts\` to \`totals\` in this code. Reply with the full code only.
+
+def count_levels(path):
+    counts = {}
+    with open(path) as handle:
+        for line in handle:
+            record = parse_line(line)
+            if record is None:
+                continue
+            level = record["level"]
+            counts[level] = counts.get(level, 0) + 1
+    return counts`,
+  "Summarise": `Summarise this article in one paragraph.
+
+The town council voted on Tuesday to replace the Alder Street bridge, which has carried traffic over the Senn river since 1931. Engineers found in March that two of the four concrete piers had lost almost a third of their thickness to erosion. The bridge has been limited to vehicles under three tonnes since then, and buses have taken a detour that adds eleven minutes to each trip. The new bridge will have a single steel span, so no pier will stand in the water. Work starts in September and should take fourteen months.`,
+  "Open question": "Explain to a teenager why the sky is blue but sunsets are red.",
+};
+let runs = [[], []];      // Per lane: the rounds, as the server reported them.
+let control = null;       // Set while requests are running.
+let frame = 0;
+
+const seconds = ms => (ms / 1000).toFixed(2) + " s";
+const total = lane => lane.length ? lane.at(-1).at_ms : 0;
+const sum = (lane, key) => lane.reduce((n, r) => n + r[key], 0);
+
+function make(tag, attributes, parent) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  parent.append(node);
+  return node;
+}
+
+function draw() {
+  const svg = $("svg"), width = Math.max(320, svg.clientWidth || 1200);
+  const brick = 11, gap = 2, name = 30;
+  const tall = lane => Math.max(1, ...lane.map(r => r.tokens)) * (brick + gap);
+  const end = Math.max(500, ...runs.map(total));
+  const x = ms => ms / end * width;
+  svg.replaceChildren();
+  let y = 0;
+  runs.forEach((lane, i) => {
+    make("text", { x: 0, y: y + 15, class: "name" }, svg).textContent = LANES[i];
+    const base = y + name + tall(lane);
+    make("rect", { x: 0, y: base + 1, width, height: 2, rx: 1, class: "floor" }, svg);
+    lane.forEach((r, n) => {
+      const left = x(n ? lane[n - 1].at_ms : 0), w = Math.max(1, x(r.at_ms) - left - gap);
+      const col = make("g", { class: "col", "data-lane": i, "data-round": n }, svg);
+      make("rect", { x: left - 1, y: y + name - 4, width: w + gap, height: base - y - name + 4, class: "hit" }, col);
+      for (let t = 0; t < r.tokens; t++) {
+        const drafted = t < r.accepted;
+        make("rect", { x: left, y: base - (t + 1) * (brick + gap) + gap, width: w, height: brick,
+          rx: Math.min(2, w / 3), class: drafted ? "drafted" : "written" }, col);
+      }
+    });
+    y = base + 22;
+  });
+  const step = [100, 200, 500, 1000, 2000, 5000, 10000].find(s => end / s <= width / 90) || 20000;
+  for (let t = 0; t <= end; t += step) {
+    const at = x(t);
+    if (at > width - 24 && t) break;
+    make("text", { x: at, y: y + 4, "text-anchor": t ? "middle" : "start" }, svg).textContent = t / 1000 + " s";
+  }
+  svg.setAttribute("viewBox", `0 0 ${width} ${y + 10}`);
+}
+
+function write() {
+  document.querySelectorAll("article").forEach((article, i) => {
+    const lane = runs[i], big = $(".big", article), reply = $(".reply", article);
+    const small = document.createElement("small");
+    small.textContent = lane.length
+      ? `${lane.length} passes for ${sum(lane, "tokens")} tokens` : "Nothing yet";
+    big.replaceChildren(lane.length ? seconds(total(lane)) : "0.00 s", small);
+    reply.replaceChildren(...lane.map((r, n) => {
+      const span = document.createElement("span"), drafted = document.createElement("span");
+      span.dataset.lane = i; span.dataset.round = n;
+      drafted.className = "d";
+      drafted.textContent = r.drafted_text;
+      span.append(drafted, r.target_text);
+      return span;
+    }));
+  });
+  $("tbody").replaceChildren(...runs.flatMap((lane, i) => lane.map((r, n) => {
+    const row = document.createElement("tr");
+    for (const value of [LANES[i], n + 1, Math.round(r.at_ms) + " ms", r.tokens, r.drafted, r.accepted, r.drafted_text + r.target_text])
+      row.insertCell().textContent = value;
+    return row;
+  })));
+}
+
+function show() { cancelAnimationFrame(frame); draw(); write(); }
+
+/* Both lanes start together. The times are the recorded ones, so this is a true race. */
+function race() {
+  show();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const marks = [...document.querySelectorAll("[data-round]")];
+  const clocks = [...document.querySelectorAll(".big")].map(b => b.firstChild);
+  const start = performance.now(), end = Math.max(...runs.map(total));
+  const tick = now => {
+    const t = now - start;
+    for (const m of marks) m.classList.toggle("later", runs[m.dataset.lane][m.dataset.round].at_ms > t);
+    clocks.forEach((c, i) => { c.data = seconds(Math.min(t, total(runs[i]))); });
+    if (t < end) frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+}
+
+function verdict() {
+  const text = lane => lane.map(r => r.drafted_text + r.target_text).join("");
+  const [a, b] = runs.map(text);
+  const times = (total(runs[0]) / total(runs[1])).toFixed(1);
+  const same = a === b ? "The replies are identical."
+    : "The replies differ: two words were almost tied, and half precision rounded them apart.";
+  return `${times} times as fast. ${same}`;
+}
+
+function say(message, bad = false) {
+  $("#status").textContent = message;
+  $("#status").classList.toggle("bad", bad);
+}
+
+async function generate(lane, mode, signal) {
+  const response = await fetch("v1/chat/completions", {
+    method: "POST", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: $("#prompt").value }],
+      temperature: 0, max_tokens: 200, stream: true, trace: true, speculation: mode,
+    }),
+  });
+  if (!response.ok) throw new Error((await response.json()).error.message);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const parts = (buffer + value).split("\n\n");
+    buffer = parts.pop();
+    for (const part of parts) {
+      const data = part.slice(6);
+      if (data === "[DONE]") return;
+      const event = JSON.parse(data);
+      if (event.error) throw new Error(event.error.message);
+      if (event.specdec) runs[lane].push(event.specdec);
+      else if (event.choices[0]?.delta.content && runs[lane].length)
+        runs[lane].at(-1).target_text += event.choices[0].delta.content;
+    }
+    show();
+  }
+  throw new Error("the connection was lost");
+}
+
+$("form").addEventListener("submit", async submit => {
+  submit.preventDefault();
+  if (control) { control.abort(); return; }
+  control = new AbortController();
+  $("#run").textContent = "Stop";
+  runs = [[], []];
+  show();
+  try {
+    say("Running one token per pass");
+    await generate(0, "none", control.signal);
+    say("Running with drafts");
+    await generate(1, $("[name=mode]:checked").value, control.signal);
+    race();
+    say(verdict());
+  } catch (error) {
+    say(error.name === "AbortError" ? "Stopped." : `Could not finish: ${error.message}`, error.name !== "AbortError");
+  }
+  control = null;
+  $("#run").textContent = "Run both";
+});
+
+/* Pointing at a column marks its words, and the other way round. */
+document.addEventListener("pointerover", event => {
+  document.querySelectorAll(".on").forEach(node => node.classList.remove("on"));
+  const mark = event.target.closest?.("[data-round]"), tip = $("#tip");
+  tip.hidden = true;
+  if (!mark) return;
+  const { lane, round } = mark.dataset, r = runs[lane][round];
+  document.querySelectorAll(`[data-lane="${lane}"][data-round="${round}"]`).forEach(n => n.classList.add("on"));
+  const column = $(`.col[data-lane="${lane}"][data-round="${round}"]`);
+  if (!mark.closest("svg") || !column) return;
+  tip.hidden = false;
+  const kept = r.drafted ? `, ${r.accepted} of ${r.drafted} drafts kept` : "";
+  tip.textContent = `Pass ${+round + 1}, done at ${Math.round(r.at_ms)} ms\n${r.tokens} token${r.tokens > 1 ? "s" : ""}${kept}\n${(r.drafted_text + r.target_text).trim()}`;
+  const box = $("#picture").getBoundingClientRect(), at = column.getBoundingClientRect();
+  tip.style.left = Math.max(0, Math.min(at.left - box.left, box.width - tip.offsetWidth)) + "px";
+  tip.style.top = at.bottom - box.top + 6 + "px";
+});
+
+for (const [name, text] of Object.entries(EXAMPLES)) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = name;
+  button.setAttribute("aria-pressed", "false");
+  button.onclick = () => {
+    $("#prompt").value = text;
+    for (const b of $("#examples").children) b.setAttribute("aria-pressed", String(b === button));
+  };
+  $("#examples").append(button);
+}
+$("#examples").firstChild.click();
+$("#prompt").addEventListener("input", () => {
+  for (const b of $("#examples").children) b.setAttribute("aria-pressed", "false");
+});
+
+let resized = 0;
+new ResizeObserver(([entry]) => {
+  const width = Math.round(entry.contentRect.width);
+  if (width !== resized) { resized = width; draw(); }
+}).observe($("#picture"));
+
+async function start() {
+  const model = (await (await fetch("v1/models")).json()).data[0];
+  const line = text => { const s = document.createElement("span"); s.textContent = text; $("#models").append(s); };
+  line(`Big model: ${model.id}`);
+  if (model.draft) line(`Small model: ${model.draft}`);
+  for (const [mode, [title, about]] of Object.entries(MODES)) {
+    if (!model.speculation.modes.includes(mode)) continue;
+    const label = document.createElement("label"), input = document.createElement("input"), small = document.createElement("small");
+    Object.assign(input, { type: "radio", name: "mode", value: mode, checked: mode === model.speculation.default });
+    small.textContent = about;
+    label.append(input, title, small);
+    $("#modes").append(label);
+  }
+  const recording = await (await fetch("recording.json")).json();
+  if (!control) { runs = recording.runs; show(); say(`Recorded earlier on ${recording.gpu}. ${verdict()}`); }
+}
+start().catch(error => say(`Could not reach the server: ${error.message}`, true));
+</script>
+</body>
+</html>

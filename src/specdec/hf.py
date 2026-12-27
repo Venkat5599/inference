@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
+from statistics import median
 from typing import Any
 
 import torch
@@ -123,6 +125,15 @@ class HFModel:
         return int(self._model.config.vocab_size)
 
     @property
+    def eos_ids(self) -> frozenset[int]:
+        """Tokens that end a reply. Chat models often have more than one."""
+        config = self._model.generation_config
+        ids = config.eos_token_id if config is not None else None
+        if ids is None:
+            return frozenset()
+        return frozenset([ids] if isinstance(ids, int) else ids)
+
+    @property
     def length(self) -> int:
         return self._length
 
@@ -188,3 +199,18 @@ class HFModel:
                 layer.positions = None
         logits: Tensor = output.logits[0]
         return logits
+
+
+def step_ms(model: HFModel, tokens: int, repeats: int = 30, context: int = 256) -> float:
+    """Median time to push ``tokens`` tokens through a model with ``context`` cached tokens."""
+    ids = torch.randint(0, min(1000, model.vocab_size), (context + tokens,), device=model.device)
+    model.rollback(0)
+    model.forward(ids[:context], keep=1)
+    times = []
+    for _ in range(repeats):
+        start = time.perf_counter()
+        model.forward(ids[context:], keep=tokens).argmax(-1).tolist()  # Waits for the GPU.
+        times.append(time.perf_counter() - start)
+        model.rollback(context)
+    model.rollback(0)
+    return median(times[repeats // 6 :]) * 1000

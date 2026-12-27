@@ -85,6 +85,21 @@ def render(result: dict[str, Any]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def render_conversation(result: dict[str, Any]) -> str:
+    rows = [
+        [
+            str(t["turn"]),
+            f"{t['prompt_tokens']:.0f}",
+            f"{t['cached_tokens']:.0f}",
+            f"{t['ttft_ms']:.0f} ms",
+            f"{t['ttft_ms_reuse']:.0f} ms",
+        ]
+        for t in result["turns"]
+    ]
+    header = ["turn", "prompt tokens", "already cached", "first token", "with reuse"]
+    return table(header, rows) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -92,7 +107,8 @@ def main() -> int:
 
     def fill(match: re.Match[str]) -> str:
         result = json.loads((RESULTS / f"{match[2]}.json").read_text(encoding="utf-8"))
-        return f"{match[1]}\n{render(result)}\n{match[3]}"
+        body = render_conversation(result) if "turns" in result else render(result)
+        return f"{match[1]}\n{body}\n{match[3]}"
 
     old = README.read_text(encoding="utf-8")
     new, count = BLOCK.subn(fill, old)
