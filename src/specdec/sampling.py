@@ -111,7 +111,10 @@ def verify(
     if params.greedy:
         choice = target_logits.argmax(-1)
         accepted = (choice[:k] == draft.ids).long().cumprod(0).sum()
-        bonus = choice[accepted]
+        # The accepted prefix already equals choice[:n]. Read it and the bonus together:
+        # indexing choice with a scalar CUDA tensor would first copy that index to the CPU.
+        n, *choices = torch.cat([accepted.view(1), choice]).tolist()
+        return Verdict(accepted=n, tokens=choices[: n + 1])
     else:
         p = to_probs(target_logits, params)
         q = torch.zeros_like(p)  # The extra row stays zero: nothing was drafted there.
@@ -123,9 +126,17 @@ def verify(
         q_x = q[:k].gather(1, draft.ids[:, None]).squeeze(1)
         u = torch.rand(k, device=p.device, generator=generator)
         accepted = (u * q_x < p_x).long().cumprod(0).sum()
-        residual = (p[accepted] - q[accepted]).clamp_min(0)
+        if p.device.type == "cpu":
+            # On CPU these are cheap views; index_select copies two vocabulary-sized rows.
+            i = int(accepted)
+            target, proposal = p[i], q[i]
+        else:
+            row = accepted.view(1)
+            target = p.index_select(0, row).squeeze(0)
+            proposal = q.index_select(0, row).squeeze(0)
+        residual = (target - proposal).clamp_min(0)
         # p == q leaves no residual. A rejection there can only come from rounding.
-        residual = torch.where(residual.sum() > 0, residual, p[accepted])
+        residual = torch.where(residual.sum() > 0, residual, target)
         bonus = torch.multinomial(residual, 1, generator=generator).squeeze(0)
 
     n, last, *ids = torch.cat([accepted.view(1), bonus.view(1), draft.ids]).tolist()

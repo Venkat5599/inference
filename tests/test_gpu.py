@@ -18,6 +18,7 @@ from specdec.drafters import HybridDrafter, ModelDrafter, NgramDrafter
 from specdec.engine import SpeculativeEngine
 from specdec.hf import HFModel
 from specdec.policy import AdaptiveK, FixedK
+from specdec.sampling import Draft, SamplingParams, verify
 
 pytestmark = [
     pytest.mark.gpu,
@@ -61,6 +62,25 @@ def expected(target: HFModel, prompt: list[int]) -> list[int]:
     tokens: list[int] = output[0, len(prompt) :].tolist()
     assert len(tokens) == NEW
     return tokens
+
+
+@pytest.mark.parametrize("temperature", [0.0, 1.0])
+def test_verify_does_not_read_back_the_acceptance_count(temperature: float) -> None:
+    # Look for the host-side item() that scalar CUDA indexing triggers. Account for
+    # PyTorch versions where multinomial itself performs scalar reads.
+    params = SamplingParams(temperature=temperature)
+    logits = torch.eye(4, device="cuda")
+    draft = Draft(torch.tensor([0, 1, 3], device="cuda"))
+    with torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CPU]) as trace:
+        verify(logits, draft, params)
+    with torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CPU]) as baseline:
+        if not params.greedy:
+            torch.multinomial(torch.ones(4, device="cuda"), 1)
+
+    def reads(profile: torch.profiler.profile) -> int:
+        return sum(event.count for event in profile.key_averages() if event.key == "aten::item")
+
+    assert reads(trace) == reads(baseline)
 
 
 def test_plain_decoding_matches_transformers(
